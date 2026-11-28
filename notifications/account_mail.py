@@ -63,3 +63,11 @@ def send_password_reset_notice(user, admin):
     'If you were not expecting this, contact your administrator.'
   )
   return _send(user.email, 'Your SERIMS password was reset', text)
+
+
+def send_verification_code(user, code):
+  text = (
+    f'Hello {user.full_name},\n\nYour SERIMS verification code is {code}\n\n'
+    'It expires in 10 minutes. If you did not create a SERIMS account, you can ignore this email.'
+  )
+  return _send(user.email, 'Your SERIMS verification code', text)

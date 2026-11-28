@@ -3,7 +3,10 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import generics, permissions, serializers
 from rest_framework.throttling import AnonRateThrottle
 
+from django.conf import settings
+
 from .models import User
+from .otp import issue_code
 
 
 class RegisterThrottle(AnonRateThrottle):
@@ -36,7 +39,11 @@ class RegisterSerializer(serializers.ModelSerializer):
         # The role is deliberately NOT accepted from the request. Anyone who
         # signs up themselves is a general user (a reporter); team leaders and
         # members are created by an administrator.
-        return User.objects.create_user(role='general_user', **validated_data)
+        return User.objects.create_user(
+            role='general_user',
+            email_verified=not settings.EMAIL_VERIFICATION_REQUIRED,
+            **validated_data,
+        )
 
 
 class RegisterView(generics.CreateAPIView):
@@ -46,3 +53,11 @@ class RegisterView(generics.CreateAPIView):
     # otherwise an expired token would turn signup into a 401.
     authentication_classes = []
     throttle_classes = [RegisterThrottle]
+
+    def create(self, request, *args, **kwargs):
+        response = super().create(request, *args, **kwargs)
+        required = settings.EMAIL_VERIFICATION_REQUIRED
+        if required:
+            issue_code(User.objects.get(email__iexact=response.data['email']))
+        response.data['verification_required'] = required
+        return response

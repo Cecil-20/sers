@@ -4,6 +4,7 @@ from django.conf import settings
 from core.login import ThrottledLoginView
 from core.token_views import CheckedTokenRefreshView
 from users.register import RegisterView
+from users.otp_views import ResendCodeView, VerifyEmailView
 """
 URL configuration for sers_backend project.
 
@@ -33,6 +34,8 @@ urlpatterns = [
     path('api/auth/refresh/',	CheckedTokenRefreshView.as_view()),
     path('api/auth/me/',	CurrentUserView.as_view()),
     path('api/auth/register/', RegisterView.as_view()),
+    path('api/auth/verify-email/', VerifyEmailView.as_view()),
+    path('api/auth/resend-code/', ResendCodeView.as_view()),
     path('api/hotline/', include('incidents.hotline_urls')),
     path('api/notifications/', include('notifications.inapp_urls')),
     path('api/ai/', include('ai_module.urls')),

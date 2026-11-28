@@ -121,11 +121,14 @@ REST_FRAMEWORK = {
 }
 
 SIMPLE_JWT = {
-     'ACCESS_TOKEN_LIFETIME': timedelta(hours=8),
-     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
-     'ROTATE_REFRESH_TOKENS': True,
-     'CHECK_REVOKE_TOKEN': True,
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=90),
+    'ROTATE_REFRESH_TOKENS': True,
+    'CHECK_REVOKE_TOKEN': True,
 }
+
+# Email OTP at signup. Turn on once Resend can deliver to any address.
+EMAIL_VERIFICATION_REQUIRED = config('EMAIL_VERIFICATION_REQUIRED', default=False, cast=bool)
 
 # Password validation
 # https://docs.djangoproject.com/en/4.2/ref/settings/#auth-password-validators

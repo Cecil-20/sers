@@ -38,6 +38,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_active = models.BooleanField(default=True)      
     is_staff = models.BooleanField(default=False)       
     must_change_password = models.BooleanField(default=False)
+    email_verified = models.BooleanField(default=True)  # existing users stay verified
     accepted_terms_version = models.CharField(max_length=20, blank=True, default='')
     accepted_terms_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)   
@@ -49,3 +50,12 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return f"{self.full_name} ({self.role})"
+
+
+class EmailOTP(models.Model):
+    # One live code per user, stored as an HMAC, never in plain text.
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='email_otp')
+    code_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_sent_at = models.DateTimeField()

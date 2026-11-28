@@ -158,13 +158,38 @@ def test_leader_cannot_assign_a_member_of_another_team(as_leader, incident, othe
   assert not ResponderAssignment.objects.exists()
 
 
-def test_leader_cannot_skip_steps_or_resolve(as_leader, incident):
+def test_leader_cannot_skip_steps(as_leader, incident):
   b = base(incident)
-  assert as_leader.post(b + 'status/', {'status': 'in_progress'}, format='json').status_code == 400
-  assert as_leader.post(b + 'status/', {'status': 'closed'}, format='json').status_code == 400
-  assert as_leader.post(b + 'status/', {'status': 'resolved'}, format='json').status_code == 403
+  for target in ('in_progress', 'resolved', 'closed'):
+    assert as_leader.post(b + 'status/', {'status': target}, format='json').status_code == 400
   incident.refresh_from_db()
   assert incident.status == 'submitted'
+
+
+def test_leader_can_walk_assigned_incident_to_closed(as_leader, incident):
+  incident.status = 'assigned'
+  incident.save()
+  b = base(incident)
+  for target in ('in_progress', 'resolved', 'closed'):
+    assert as_leader.post(b + 'status/', {'status': target}, format='json').status_code == 200
+    incident.refresh_from_db()
+    assert incident.status == target
+
+
+def test_leader_can_resolve_straight_from_assigned(as_leader, incident):
+  incident.status = 'assigned'
+  incident.save()
+  r = as_leader.post(base(incident) + 'status/', {'status': 'resolved'}, format='json')
+  assert r.status_code == 200
+  incident.refresh_from_db()
+  assert incident.status == 'resolved'
+
+
+def test_leader_cannot_close_unresolved_incident(as_leader, incident):
+  incident.status = 'in_progress'
+  incident.save()
+  r = as_leader.post(base(incident) + 'status/', {'status': 'closed'}, format='json')
+  assert r.status_code == 400
 
 
 # ---- the shared permission class ---------------------------------------

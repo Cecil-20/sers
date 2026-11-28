@@ -69,3 +69,5 @@ def broadcast_incident_status(incident, old_status, new_status):
     if incident.team_id:
         _group_send(f'team_{incident.team_id}', payload)
     _group_send('admins', payload)
+    if incident.reporter_id:
+        _group_send(f'user_{incident.reporter_id}', payload)

@@ -21,6 +21,7 @@ ASSIGNABLE_STATUSES = {'submitted', 'assigned', 'in_progress'}
 # new_status -> statuses it may be reached from
 LEADER_TRANSITIONS = {
     'in_progress': {'assigned'},
+    'resolved': {'assigned', 'in_progress'},
     'closed': {'resolved'},
 }
 MEMBER_TRANSITIONS = {
@@ -175,7 +176,7 @@ class IncidentViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='status')
     def change_status(self, request, pk=None):
-        """Leader: assigned -> in_progress, resolved -> closed.
+        """Leader or admin: assigned -> in_progress, assigned/in_progress -> resolved, resolved -> closed.
         Assigned member: assigned/in_progress -> resolved."""
         incident = self.get_object()
         user = request.user
@@ -223,7 +224,7 @@ class IncidentViewSet(viewsets.ModelViewSet):
             if new_status == 'in_progress':
                 incident.assignments.filter(status='assigned').update(status='acknowledged')
             elif new_status == 'resolved':
-                incident.assignments.filter(team_member__user=user).update(status='completed')
+                (incident.assignments.all() if self._can_manage(user, incident) else incident.assignments.filter(team_member__user=user)).update(status='completed')
                 notify_resolved(incident, user)
 
             transaction.on_commit(
