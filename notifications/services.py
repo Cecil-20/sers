@@ -14,6 +14,29 @@ def _group_send(group, payload):
         print(f'WebSocket broadcast error ({group}): {e}')
 
 
+def team_uses_sub_teams(team_id):
+    from teams.models import SubTeam
+    return bool(team_id) and SubTeam.objects.filter(team_id=team_id).exists()
+
+
+def _leader_groups(team_id):
+    from teams.models import TeamMember
+    ids = TeamMember.objects.filter(team_id=team_id, user__role='team_leader').values_list(
+        'user_id', flat=True
+    )
+    return [f'user_{uid}' for uid in ids]
+
+
+def new_incident_groups(incident):
+    """Who hears live about a NEW incident. A team with sub-teams: only its
+    leaders (they choose the sub-team). Otherwise the whole team, as before."""
+    if not incident.team_id:
+        return []
+    if team_uses_sub_teams(incident.team_id):
+        return _leader_groups(incident.team_id)
+    return [f'team_{incident.team_id}']
+
+
 def dispatch_incident_notifications(incident, ai_result):
     subject = f'New Incident [{ai_result["severity"]}] — {incident.reference_no}'
     html_body = f"""
@@ -49,7 +72,8 @@ def dispatch_incident_notifications(incident, ai_result):
         'category': incident.category.category_name,
         'report_method': incident.report_method,
     }
-    _group_send(f'team_{incident.team.id}', alert)
+    for group in new_incident_groups(incident):
+        _group_send(group, alert)
     _group_send('admins', alert)
     Notification.objects.create(
         incident=incident, channel='websocket',
@@ -58,7 +82,9 @@ def dispatch_incident_notifications(incident, ai_result):
 
 
 def broadcast_incident_status(incident, old_status, new_status):
-    """Push a status change to the incident's team and to all admins."""
+    """Push a status change. A team with sub-teams: its leaders and the people
+    assigned to this incident. Otherwise the whole team. Always the admins and
+    the person who reported it."""
     payload = {
         'type': 'incident_status',
         'incident_id': str(incident.id),
@@ -66,8 +92,30 @@ def broadcast_incident_status(incident, old_status, new_status):
         'old_status': old_status,
         'status': new_status,
     }
+    groups = set()
     if incident.team_id:
-        _group_send(f'team_{incident.team_id}', payload)
-    _group_send('admins', payload)
+        if team_uses_sub_teams(incident.team_id):
+            groups.update(_leader_groups(incident.team_id))
+            for uid in incident.assignments.values_list('team_member__user_id', flat=True):
+                groups.add(f'user_{uid}')
+        else:
+            groups.add(f'team_{incident.team_id}')
+    groups.add('admins')
     if incident.reporter_id:
-        _group_send(f'user_{incident.reporter_id}', payload)
+        groups.add(f'user_{incident.reporter_id}')
+    for group in groups:
+        _group_send(group, payload)
+
+
+def broadcast_incident_assigned(incident, team_members):
+    """Live alert for the people who were just assigned (team_members need user loaded)."""
+    alert = {
+        'type': 'incident_alert',
+        'incident_id': str(incident.id),
+        'reference_no': incident.reference_no,
+        'severity': incident.ai_severity or 'medium',
+        'category': incident.category.category_name if incident.category else 'Incident',
+        'report_method': incident.report_method,
+    }
+    for member in team_members:
+        _group_send(f'user_{member.user_id}', alert)

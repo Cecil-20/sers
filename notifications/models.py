@@ -19,6 +19,7 @@ class InAppNotification(models.Model):
             ('incident_reported', 'Incident reported'),
             ('assigned', 'Assigned to an incident'),
             ('resolved', 'Incident resolved'),
+            ('sub_team', 'Sub-team change'),
         ]
 
         id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -26,7 +27,8 @@ class InAppNotification(models.Model):
             settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='in_app_notifications'
         )
         incident = models.ForeignKey(
-            Incident, on_delete=models.CASCADE, related_name='in_app_notifications'
+            Incident, on_delete=models.CASCADE, related_name='in_app_notifications',
+            null=True, blank=True,
         )
         kind = models.CharField(max_length=20, choices=KIND_CHOICES)
         message = models.CharField(max_length=255)
@@ -38,4 +40,5 @@ class InAppNotification(models.Model):
             indexes = [models.Index(fields=['user', 'is_read'])]
 
         def __str__(self):
-            return f"{self.user} - {self.kind} - {self.incident.reference_no}" 
+            ref = self.incident.reference_no if self.incident_id else "-"
+            return f"{self.user} - {self.kind} - {ref}" 

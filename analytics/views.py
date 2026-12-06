@@ -4,6 +4,7 @@ from django.db.models import Count, Avg, F, Q, ExpressionWrapper, DurationField
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from drf_spectacular.types import OpenApiTypes
 from incidents.models import Incident
+from teams.models import SubTeam
 from .models import AnalyticsReport
 from .serializers import AnalyticsReportSerializer
 from core.permissions import IsTeamLeaderOrAdmin
@@ -79,6 +80,37 @@ class AnalyticsDashboardView(APIView):
             for row in team_rows
         ]
 
+        # Sub-team comparison: who has been given the most incidents, and how they did.
+        sub_stats = {
+            row['sub_team_id']: row
+            for row in qs.filter(sub_team__isnull=False)
+            .values('sub_team_id')
+            .annotate(
+                total=Count('id'),
+                resolved=Count('id', filter=Q(resolved_at__isnull=False)),
+                active=Count('id', filter=Q(status__in=['assigned', 'in_progress'])),
+                avg_rt=Avg(RESPONSE_TIME, filter=Q(resolved_at__isnull=False)),
+            )
+            .order_by()
+        }
+        sub_scope = SubTeam.objects.select_related('team').annotate(people=Count('memberships'))
+        if not is_admin:
+            sub_scope = sub_scope.filter(team=own_team) if own_team else sub_scope.none()
+        by_sub_team = []
+        for sub in sub_scope:
+            stats = sub_stats.get(sub.id)
+            by_sub_team.append({
+                'sub_team_id': str(sub.id),
+                'sub_team_name': sub.name,
+                'team_name': sub.team.team_name,
+                'members': sub.people,
+                'total_incidents': stats['total'] if stats else 0,
+                'resolved_incidents': stats['resolved'] if stats else 0,
+                'active_incidents': stats['active'] if stats else 0,
+                'average_response_time_seconds': _seconds(stats['avg_rt']) if stats else None,
+            })
+        by_sub_team.sort(key=lambda r: (-r['total_incidents'], r['sub_team_name']))
+
         # Admins deliberately get no single combined figure: each team's
         # response time is reported on its own row in by_team.
         if is_admin:
@@ -108,6 +140,7 @@ class AnalyticsDashboardView(APIView):
             'by_severity': list(by_severity),
             'by_report_method': list(by_report_method),
             'by_team': by_team,
+            'by_sub_team': by_sub_team,
             'average_response_time_seconds': average_response,
             'hotline_total': hotline_qs.count(),
             'hotline_calls': hotline_calls,

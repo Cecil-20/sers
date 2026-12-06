@@ -61,6 +61,15 @@ class Incident(models.Model):
         related_name='incidents'
     )
 
+    # The sub-team (Team A, B...) chosen to handle it. Empty for teams without sub-teams.
+    sub_team = models.ForeignKey(
+        'teams.SubTeam',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='incidents'
+    )
+
     report_method = models.CharField(
         max_length=10,
         choices=REPORT_METHOD_CHOICES

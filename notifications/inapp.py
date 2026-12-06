@@ -2,7 +2,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.db import transaction
 
-from teams.models import TeamMember
+from teams.models import SubTeam, TeamMember
 from users.models import User
 from .models import InAppNotification
 
@@ -20,8 +20,8 @@ def _push(notification):
                 'id': str(notification.id),
                 'kind': notification.kind,
                 'message': notification.message,
-                'incident_id': str(notification.incident_id),
-                'reference_no': notification.incident.reference_no,
+                'incident_id': str(notification.incident_id) if notification.incident_id else None,
+                'reference_no': notification.incident.reference_no if notification.incident_id else '',
                 'created_at': notification.created_at.isoformat(),
                 'unread_count': unread,
             },
@@ -45,14 +45,17 @@ def _category_name(incident):
 
 
 def notify_incident_reported(incident):
-    """Every admin plus the incident's team (leader and members). Not the reporter."""
+    """Every admin plus the incident's team (leader and members; only the leaders
+    when the team uses sub-teams). Not the reporter."""
     recipient_ids = set(
         User.objects.filter(role='general_admin', is_active=True).values_list('id', flat=True)
     )
     if incident.team_id:
-        recipient_ids |= set(
-            TeamMember.objects.filter(team_id=incident.team_id).values_list('user_id', flat=True)
-        )
+        members = TeamMember.objects.filter(team_id=incident.team_id)
+        if SubTeam.objects.filter(team_id=incident.team_id).exists():
+            # Sub-teams in use: leaders choose who responds; members hear on assignment.
+            members = members.filter(user__role='team_leader')
+        recipient_ids |= set(members.values_list('user_id', flat=True))
     recipient_ids.discard(incident.reporter_id)
 
     severity = f' ({incident.ai_severity})' if incident.ai_severity else ''

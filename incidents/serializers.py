@@ -13,6 +13,7 @@ class IncidentImageSerializer(serializers.ModelSerializer):
 
 class IncidentSerializer(serializers.ModelSerializer):
   images = IncidentImageSerializer(many=True, read_only=True)
+  sub_team_name = serializers.SerializerMethodField()
   uploaded_image = serializers.ImageField(
     write_only=True, required=False, allow_null=True
   )
@@ -20,15 +21,18 @@ class IncidentSerializer(serializers.ModelSerializer):
   class Meta:
     model = Incident
     fields = [
-      'id', 'reference_no', 'reporter', 'category', 'team', 'report_method',
-      'description', 'custom_type_text', 'latitude', 'longitude', 'status',
+      'id', 'reference_no', 'reporter', 'category', 'team', 'sub_team', 'sub_team_name',
+      'report_method', 'description', 'custom_type_text', 'latitude', 'longitude', 'status',
       'ai_severity', 'ai_classification', 'ai_protocol', 'created_at', 'resolved_at',
       'images', 'uploaded_image',
     ]
     read_only_fields = [
-      'reference_no', 'team', 'ai_severity', 'ai_classification', 'ai_protocol',
+      'reference_no', 'team', 'sub_team', 'ai_severity', 'ai_classification', 'ai_protocol',
       'status', 'created_at',
     ]
+
+  def get_sub_team_name(self, obj):
+    return obj.sub_team.name if obj.sub_team_id else None
 
   def validate_uploaded_image(self, value):
     if value is None:

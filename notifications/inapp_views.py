@@ -7,12 +7,15 @@ from .models import InAppNotification
 
 class InAppNotificationSerializer(serializers.ModelSerializer):
     incident_id = serializers.UUIDField(read_only=True)
-    reference_no = serializers.CharField(source='incident.reference_no', read_only=True)
+    reference_no = serializers.SerializerMethodField()
 
     class Meta:
         model = InAppNotification
         fields = ['id', 'kind', 'message', 'is_read', 'created_at', 'incident_id', 'reference_no']
         read_only_fields = fields
+
+    def get_reference_no(self, obj):
+        return obj.incident.reference_no if obj.incident_id else ''
 
 
 def _unread(user):

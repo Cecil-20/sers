@@ -8,11 +8,13 @@ from rest_framework import viewsets, permissions, status as http_status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from teams.models import TeamMember
+from django.db.models import Q
+
+from teams.models import SubTeam, TeamMember
 from .models import Incident, ResponderAssignment, IncidentStatusLog
 from .serializers import IncidentSerializer
 from .pipeline import finalize_new_incident
-from notifications.services import broadcast_incident_status
+from notifications.services import broadcast_incident_assigned, broadcast_incident_status
 from notifications.inapp import notify_assigned, notify_resolved
 
 VALID_STATUSES = {'submitted', 'assigned', 'in_progress', 'resolved', 'closed'}
@@ -42,8 +44,15 @@ class IncidentViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if user.role == 'general_admin':
             return Incident.objects.all()
-        if user.role in ('team_leader', 'team_member'):
-            return Incident.objects.filter(team__members__user=user)
+        if user.role == 'team_leader':
+            return Incident.objects.filter(team__members__user=user).distinct()
+        if user.role == 'team_member':
+            # In a team that uses sub-teams a member sees only the incidents
+            # assigned to them (that is, to their sub-team).
+            uses_sub_teams = SubTeam.objects.values('team_id')
+            return Incident.objects.filter(team__members__user=user).filter(
+                Q(assignments__team_member__user=user) | ~Q(team_id__in=uses_sub_teams)
+            ).distinct()
         return Incident.objects.filter(reporter=user)
 
     def perform_create(self, serializer):
@@ -121,19 +130,48 @@ class IncidentViewSet(viewsets.ModelViewSet):
                 http_status.HTTP_400_BAD_REQUEST,
             )
 
-        raw_ids = request.data.get('team_member_ids')
-        if not isinstance(raw_ids, list) or not raw_ids:
-            return self._deny(
-                'team_member_ids must be a non-empty list.',
-                http_status.HTTP_400_BAD_REQUEST,
-            )
-        try:
-            ids = {uuid.UUID(str(i)) for i in raw_ids}
-        except ValueError:
-            return self._deny(
-                'team_member_ids contains an invalid id.',
-                http_status.HTTP_400_BAD_REQUEST,
-            )
+        sub_team = None
+        if incident.team_id and SubTeam.objects.filter(team_id=incident.team_id).exists():
+            # This team works in sub-teams: the incident goes to one whole sub-team.
+            raw_sub_team = request.data.get('sub_team_id')
+            if not raw_sub_team:
+                return self._deny(
+                    'Choose a sub-team for this incident.',
+                    http_status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                sub_uuid = uuid.UUID(str(raw_sub_team))
+            except ValueError:
+                return self._deny(
+                    'sub_team_id is not valid.',
+                    http_status.HTTP_400_BAD_REQUEST,
+                )
+            sub_team = SubTeam.objects.filter(id=sub_uuid, team_id=incident.team_id).first()
+            if sub_team is None:
+                return self._deny(
+                    "That sub-team does not belong to this incident's team.",
+                    http_status.HTTP_400_BAD_REQUEST,
+                )
+            ids = set(sub_team.memberships.values_list('team_member_id', flat=True))
+            if not ids:
+                return self._deny(
+                    'That sub-team has no members.',
+                    http_status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            raw_ids = request.data.get('team_member_ids')
+            if not isinstance(raw_ids, list) or not raw_ids:
+                return self._deny(
+                    'team_member_ids must be a non-empty list.',
+                    http_status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                ids = {uuid.UUID(str(i)) for i in raw_ids}
+            except ValueError:
+                return self._deny(
+                    'team_member_ids contains an invalid id.',
+                    http_status.HTTP_400_BAD_REQUEST,
+                )
 
         members = list(
             TeamMember.objects.filter(id__in=ids, team_id=incident.team_id).select_related('user')
@@ -153,12 +191,18 @@ class IncidentViewSet(viewsets.ModelViewSet):
                     ResponderAssignment.objects.create(incident=incident, team_member=member)
                     newly_added.append(member)
 
+            if sub_team is not None and incident.sub_team_id != sub_team.id:
+                incident.sub_team = sub_team
+                incident.save()
+
             old_status = incident.status
             if old_status == 'submitted':
                 incident.status = 'assigned'
                 incident.save()
 
             names = ', '.join(m.user.full_name or m.user.email for m in members)
+            if sub_team is not None:
+                names = f'{sub_team.name} ({names})'
             IncidentStatusLog.objects.create(
                 incident=incident,
                 updated_by=request.user,
@@ -167,6 +211,9 @@ class IncidentViewSet(viewsets.ModelViewSet):
                 notes=f'Assigned to: {names}',
             )
             notify_assigned(incident, newly_added, request.user)
+            transaction.on_commit(
+                lambda: broadcast_incident_assigned(incident, newly_added)
+            )
             new_status = incident.status
             transaction.on_commit(
                 lambda: broadcast_incident_status(incident, old_status, new_status)

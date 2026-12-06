@@ -1,6 +1,7 @@
 import uuid
 
 from django.db import models
+from django.db.models.functions import Lower
 from users.models import User
 
 
@@ -86,3 +87,38 @@ class EmergencyCategory(models.Model):
 
     def __str__(self):
         return self.category_name
+
+
+class SubTeam(models.Model):
+    """A group such as Team A inside a response team. Led by the team leader."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    team = models.ForeignKey(ResponseTeam, on_delete=models.CASCADE, related_name="sub_teams")
+    name = models.CharField(max_length=60)
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"), "team", name="unique_subteam_name_per_team"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.team.team_name})"
+
+
+class SubTeamMember(models.Model):
+    """One person in one sub-team. A person can be in only one sub-team."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    sub_team = models.ForeignKey(SubTeam, on_delete=models.CASCADE, related_name="memberships")
+    team_member = models.OneToOneField(
+        TeamMember, on_delete=models.CASCADE, related_name="sub_team_membership"
+    )
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.team_member} in {self.sub_team.name}"
