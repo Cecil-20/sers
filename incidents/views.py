@@ -39,6 +39,10 @@ class IncidentViewSet(viewsets.ModelViewSet):
     http_method_names = ['get', 'post', 'head', 'options']
 
     def get_queryset(self):
+        # Most recent report first, for everyone who lists incidents.
+        return self._visible_incidents().order_by('-created_at')
+
+    def _visible_incidents(self):
         if getattr(self, 'swagger_fake_view', False):
             return Incident.objects.none()
         user = self.request.user
